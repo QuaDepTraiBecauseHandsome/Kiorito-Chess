@@ -1,1 +1,448 @@
 
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KRY Chess</title>
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;min-height:100vh;padding:14px;
+ display:flex;justify-content:center;align-items:center;
+ background:radial-gradient(#543923,#170d08);
+ color:#f5dfb9;font-family:Georgia,serif
+}
+.app{width:min(94vw,650px);text-align:center}
+header{display:flex;align-items:center;justify-content:space-between;gap:5px}
+h1{font-size:clamp(20px,5vw,30px);letter-spacing:2px;color:#e9c58c}
+.info{background:#2b1b12;border:1px solid #947044;padding:8px;border-radius:9px;font-size:13px}
+#status{min-height:25px;margin:12px}
+.frame{padding:9px;background:linear-gradient(135deg,#c69a60,#4b2b16,#a87942);border-radius:12px;box-shadow:0 12px 35px #0009}
+.board{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));grid-template-rows:repeat(8,minmax(0,1fr));width:100%;aspect-ratio:1;border:2px solid #26170e}
+.sq{position:relative;display:flex;align-items:center;justify-content:center;min-width:0;min-height:0;cursor:pointer}
+.light{background:#e8d2a8}.dark{background:#795035}
+.selected{background:#d5b34d!important}
+.move:after{content:"";width:25%;height:25%;border-radius:50%;background:#26965eaa;position:absolute}
+.capture:after{content:"";position:absolute;inset:4px;border:4px solid #d34c37;border-radius:50%}
+.piece{font-family:"DejaVu Sans",serif;font-size:clamp(26px,8vw,55px);line-height:1;z-index:1;user-select:none}
+.wp{color:#fff4d9;text-shadow:1px 2px 2px #382516,0 0 2px #382516}
+.bp{color:#21150e;text-shadow:0 1px 1px #d5ad71}
+.coord{position:absolute;bottom:2px;left:3px;font:10px Arial;color:#4a3020}
+.dark .coord{color:#f1d8b0}
+.controls{display:flex;justify-content:center;gap:9px;flex-wrap:wrap;margin:15px 0}
+button{background:#9b6b3d;color:#fff2d7;border:1px solid #d3ad78;padding:10px 16px;border-radius:8px;font-weight:bold;font-size:14px}
+button:disabled{opacity:.35}
+.overlay{
+ position:fixed;inset:0;background:#080503df;z-index:10;
+ display:none;align-items:center;justify-content:center;padding:20px
+}
+.panel{
+ width:min(92vw,390px);background:linear-gradient(145deg,#49301e,#1c110b);
+ border:2px solid #bd9257;border-radius:18px;padding:26px 20px;
+ box-shadow:0 15px 60px #000;text-align:center
+}
+.result-title{font-size:34px;font-weight:bold;letter-spacing:2px;margin:5px 0 12px}
+.win{color:#f4d27c}.lose{color:#e98c7d}
+.panel p{color:#e1c9a5}
+.panel button{margin:5px}
+#reviewPanel{width:min(94vw,500px)}
+.review-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.review-controls{display:flex;justify-content:center;gap:7px;flex-wrap:wrap;margin:15px 0}
+.review-controls button{min-width:48px}
+#reviewCount{color:#e9c58c;margin:10px}
+#moveText{color:#d5b58a;min-height:22px;font-size:14px}
+</style>
+</head>
+<body>
+<div class="app">
+<header>
+ <div class="info">ELO <b id="elo">0</b></div>
+ <h1>KRY CHESS</h1>
+ <div class="info">AI <b id="difficulty">RẤT DỄ</b></div>
+</header>
+<div id="status">Lượt của bạn · Trắng đi trước</div>
+<div class="frame"><div class="board" id="board"></div></div>
+<div class="controls">
+ <button onclick="newGame()">Ván mới</button>
+ <button onclick="undo()">Đi lại</button>
+ <button onclick="flip()">Đổi hướng</button>
+</div>
+</div>
+
+<!-- Màn hình kết quả -->
+<div class="overlay" id="resultOverlay">
+ <div class="panel">
+  <div id="resultTitle" class="result-title win">BẠN ĐÃ WIN!</div>
+  <p id="resultDescription">Bạn đã chiếu bí AI!</p>
+  <p id="eloChange"></p>
+  <button onclick="newGame()">Chơi lại</button>
+  <button onclick="openReview()">Review</button>
+ </div>
+</div>
+
+<!-- Màn hình Review -->
+<div class="overlay" id="reviewOverlay">
+ <div class="panel" id="reviewPanel">
+  <div class="review-top">
+   <b>KRY CHESS · REVIEW</b>
+   <button onclick="closeReview()">Đóng ✕</button>
+  </div>
+  <div id="reviewCount">Nước đi 0</div>
+  <div class="frame"><div class="board" id="reviewBoard"></div></div>
+  <div id="moveText">Vị trí ban đầu</div>
+  <div class="review-controls">
+   <button onclick="reviewGo(0)">⏮</button>
+   <button onclick="reviewStep(-1)">◀</button>
+   <button onclick="reviewStep(1)">▶</button>
+   <button onclick="reviewGo(reviewPositions.length-1)">⏭</button>
+  </div>
+  <button onclick="closeReview()">Quay lại kết quả</button>
+ </div>
+</div>
+
+<script>
+const icons={
+ K:"♔",Q:"♕",R:"♖",B:"♗",N:"♘",P:"♙",
+ k:"♚",q:"♛",r:"♜",b:"♝",n:"♞",p:"♟"
+};
+const start=[
+ ["r","n","b","q","k","b","n","r"],
+ ["p","p","p","p","p","p","p","p"],
+ ["","","","","","","",""],
+ ["","","","","","","",""],
+ ["","","","","","","",""],
+ ["","","","","","","",""],
+ ["P","P","P","P","P","P","P","P"],
+ ["R","N","B","Q","K","B","N","R"]
+];
+
+let b,turn,selected=null,targets=[],history=[];
+let reviewPositions=[],reviewIndex=0,flipped=false;
+let over=false,thinking=false,elo=Number(localStorage.getItem("kryElo")||0);
+let gameResultRecorded=false;
+let resultWinner=null;
+
+const $=id=>document.getElementById(id);
+const clone=x=>x.map(r=>r.slice());
+const side=p=>p?(p===p.toUpperCase()?"w":"b"):null;
+const other=s=>s==="w"?"b":"w";
+const inside=(r,c)=>r>=0&&r<8&&c>=0&&c<8;
+
+function difficulty(){
+ if(elo<800)return {name:"RẤT DỄ",depth:1};
+ if(elo<1200)return {name:"DỄ",depth:2};
+ if(elo<1600)return {name:"NORMAL",depth:2};
+ if(elo<2000)return {name:"KHÓ",depth:3};
+ if(elo<2400)return {name:"RẤT KHÓ",depth:3};
+ return {name:"MASTER",depth:4};
+}
+function updateElo(){
+ $("elo").textContent=elo;
+ $("difficulty").textContent=difficulty().name;
+}
+function pseudo(board,r,c){
+ const p=board[r][c],s=side(p),t=p.toLowerCase(),out=[];
+ const add=(rr,cc)=>{
+  if(inside(rr,cc)&&(!board[rr][cc]||side(board[rr][cc])!==s))out.push([rr,cc]);
+ };
+ if(t==="p"){
+  const d=s==="w"?-1:1,home=s==="w"?6:1;
+  if(inside(r+d,c)&&!board[r+d][c]){
+   out.push([r+d,c]);
+   if(r===home&&!board[r+2*d][c])out.push([r+2*d,c]);
+  }
+  for(const dc of [-1,1]){
+   if(inside(r+d,c+dc)&&board[r+d][c+dc]&&side(board[r+d][c+dc])!==s)
+    out.push([r+d,c+dc]);
+  }
+ }
+ if(t==="n"){
+  for(const [dr,dc] of [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]])add(r+dr,c+dc);
+ }
+ if(t==="k"){
+  for(let dr=-1;dr<=1;dr++)for(let dc=-1;dc<=1;dc++)
+   if(dr||dc)add(r+dr,c+dc);
+ }
+ let dirs=[];
+ if(t==="b"||t==="q")dirs.push([-1,-1],[-1,1],[1,-1],[1,1]);
+ if(t==="r"||t==="q")dirs.push([-1,0],[1,0],[0,-1],[0,1]);
+ for(const [dr,dc] of dirs){
+  let rr=r+dr,cc=c+dc;
+  while(inside(rr,cc)){
+   if(!board[rr][cc])out.push([rr,cc]);
+   else{
+    if(side(board[rr][cc])!==s)out.push([rr,cc]);
+    break;
+   }
+   rr+=dr;cc+=dc;
+  }
+ }
+ return out;
+}
+function moved(board,from,to){
+ const n=clone(board);
+ let p=n[from[0]][from[1]];
+ n[from[0]][from[1]]="";
+ if(p==="P"&&to[0]===0)p="Q";
+ if(p==="p"&&to[0]===7)p="q";
+ n[to[0]][to[1]]=p;
+ return n;
+}
+function attacked(board,r,c,by){
+ for(let i=0;i<8;i++)for(let j=0;j<8;j++){
+  const p=board[i][j];
+  if(!p||side(p)!==by)continue;
+  const t=p.toLowerCase(),dr=r-i,dc=c-j;
+  if(t==="p"&&dr===(by==="w"?-1:1)&&Math.abs(dc)===1)return true;
+  if(t==="n"&&Math.abs(dr)*Math.abs(dc)===2)return true;
+  if(t==="k"&&Math.max(Math.abs(dr),Math.abs(dc))===1)return true;
+  let ok=false;
+  if(t==="b")ok=Math.abs(dr)===Math.abs(dc)&&dr!==0;
+  if(t==="r")ok=(dr===0)!==(dc===0);
+  if(t==="q")ok=(Math.abs(dr)===Math.abs(dc)&&dr!==0)||((dr===0)!==(dc===0));
+  if(ok){
+   const sr=Math.sign(dr),sc=Math.sign(dc);
+   let rr=i+sr,cc=j+sc,blocked=false;
+   while(rr!==r||cc!==c){
+    if(board[rr][cc]){blocked=true;break}
+    rr+=sr;cc+=sc;
+   }
+   if(!blocked)return true;
+  }
+ }
+ return false;
+}
+function inCheck(board,s){
+ const king=s==="w"?"K":"k";
+ for(let r=0;r<8;r++)for(let c=0;c<8;c++)
+  if(board[r][c]===king)return attacked(board,r,c,other(s));
+ return true;
+}
+function legalMoves(board,r,c){
+ const p=board[r][c];
+ if(!p)return [];
+ return pseudo(board,r,c).filter(to=>
+  !inCheck(moved(board,[r,c],to),side(p))
+ );
+}
+function allMoves(board,s){
+ const list=[];
+ for(let r=0;r<8;r++)for(let c=0;c<8;c++){
+  if(board[r][c]&&side(board[r][c])===s){
+   for(const to of legalMoves(board,r,c))
+    list.push({from:[r,c],to});
+  }
+ }
+ return list;
+}
+const values={p:100,n:320,b:330,r:500,q:900,k:20000};
+function evaluate(board){
+ let score=0;
+ for(let r=0;r<8;r++)for(let c=0;c<8;c++){
+  const p=board[r][c];if(!p)continue;
+  const s=side(p),t=p.toLowerCase(),sign=s==="w"?1:-1;
+  let v=values[t];
+  const center=3.5-(Math.abs(3.5-r)+Math.abs(3.5-c))/2;
+  if(t==="n"||t==="b")v+=center*13;
+  if(t==="q")v+=center*5;
+  if(t==="p")v+=(s==="w"?(6-r):(r-1))*7;
+  score+=sign*v;
+ }
+ return score;
+}
+function orderedMoves(board,moves){
+ return moves.sort((a,z)=>{
+  const av=board[a.to[0]][a.to[1]],zv=board[z.to[0]][z.to[1]];
+  return (zv?values[zv.toLowerCase()]:0)-(av?values[av.toLowerCase()]:0);
+ });
+}
+function search(board,depth,alpha,beta,s,ply){
+ const moves=allMoves(board,s);
+ if(!moves.length){
+  if(inCheck(board,s))return s==="w"?-100000+ply:100000-ply;
+  return 0;
+ }
+ if(depth===0)return evaluate(board);
+ orderedMoves(board,moves);
+ if(s==="w"){
+  let best=-Infinity;
+  for(const m of moves){
+   best=Math.max(best,search(moved(board,m.from,m.to),depth-1,alpha,beta,"b",ply+1));
+   alpha=Math.max(alpha,best);
+   if(beta<=alpha)break;
+  }
+  return best;
+ }else{
+  let best=Infinity;
+  for(const m of moves){
+   best=Math.min(best,search(moved(board,m.from,m.to),depth-1,alpha,beta,"w",ply+1));
+   beta=Math.min(beta,best);
+   if(beta<=alpha)break;
+  }
+  return best;
+ }
+}
+function chooseAI(){
+ const moves=orderedMoves(b,allMoves(b,"b"));
+ if(!moves.length)return null;
+ const depth=difficulty().depth;
+ let bestScore=Infinity,bestMoves=[];
+ for(const m of moves){
+  const score=search(moved(b,m.from,m.to),depth-1,-Infinity,Infinity,"w",1);
+  if(score<bestScore){bestScore=score;bestMoves=[m]}
+  else if(score===bestScore)bestMoves.push(m);
+ }
+ return bestMoves[Math.floor(Math.random()*bestMoves.length)];
+}
+
+function drawBoard(root,position,interactive){
+ root.innerHTML="";
+ for(let x=0;x<8;x++)for(let y=0;y<8;y++){
+  const r=flipped?7-x:x,c=flipped?7-y:y;
+  const sq=document.createElement("div");
+  sq.className="sq "+((r+c)%2?"dark":"light");
+  if(interactive&&selected&&selected[0]===r&&selected[1]===c)sq.classList.add("selected");
+  if(interactive&&targets.some(m=>m[0]===r&&m[1]===c))sq.classList.add(position[r][c]?"capture":"move");
+  if(c===0){
+   const z=document.createElement("span");z.className="coord";z.textContent=8-r;sq.appendChild(z);
+  }
+  if(r===7){
+   const z=document.createElement("span");z.className="coord";z.style.left="auto";z.style.right="3px";z.textContent="abcdefgh"[c];sq.appendChild(z);
+  }
+  if(position[r][c]){
+   const p=document.createElement("span");
+   p.className="piece "+(side(position[r][c])==="w"?"wp":"bp");
+   p.textContent=icons[position[r][c]];sq.appendChild(p);
+  }
+  if(interactive)sq.onclick=()=>tap(r,c);
+  root.appendChild(sq);
+ }
+}
+function render(){drawBoard($("board"),b,true)}
+function savePosition(moveText){
+ reviewPositions.push({board:clone(b),move:moveText});
+}
+function squareName(pos){return "abcdefgh"[pos[1]]+(8-pos[0])}
+function tap(r,c){
+ if(over||thinking||turn!=="w")return;
+ if(selected){
+  if(targets.some(m=>m[0]===r&&m[1]===c)){
+   play(selected,[r,c]);return;
+  }
+ }
+ if(b[r][c]&&side(b[r][c])==="w"){
+  selected=[r,c];targets=legalMoves(b,r,c);
+ }else{selected=null;targets=[]}
+ render();
+}
+function sound(){
+ try{
+  const ctx=new(window.AudioContext||window.webkitAudioContext)();
+  const o=ctx.createOscillator(),g=ctx.createGain();
+  o.frequency.value=180;g.gain.value=.06;
+  o.connect(g);g.connect(ctx.destination);o.start();o.stop(ctx.currentTime+.06);
+ }catch(e){}
+}
+function play(from,to){
+ const notation=squareName(from)+" → "+squareName(to);
+ history.push({board:clone(b),turn,elo,reviewLength:reviewPositions.length});
+ b=moved(b,from,to);turn="b";
+ selected=null;targets=[];sound();
+ savePosition("Bạn: "+notation);render();
+ if(endCheck())return;
+ thinking=true;$("status").textContent="AI đang suy nghĩ...";
+ setTimeout(aiMove,100);
+}
+function aiMove(){
+ if(over)return;
+ const m=chooseAI();
+ if(!m){thinking=false;endCheck();return}
+ const notation=squareName(m.from)+" → "+squareName(m.to);
+ b=moved(b,m.from,m.to);turn="w";
+ thinking=false;selected=null;targets=[];sound();
+ savePosition("AI: "+notation);render();
+ if(!endCheck())$("status").textContent=inCheck(b,"w")?"Bạn đang bị chiếu!":"Lượt của bạn";
+}
+function recordResult(winner){
+ if(gameResultRecorded)return;
+ gameResultRecorded=true;
+ const old=elo;
+ if(winner==="w")elo+=20;
+ else if(winner==="b")elo=Math.max(0,elo-15);
+ localStorage.setItem("kryElo",elo);
+ updateElo();
+ $("eloChange").textContent=elo===old?"Elo không thay đổi.":"Elo: "+old+" → "+elo+" ("+(elo-old>0?"+":"")+(elo-old)+")";
+}
+function endCheck(){
+ const moves=allMoves(b,turn);
+ if(moves.length===0){
+  over=true;thinking=false;
+  if(inCheck(b,turn)){
+   if(turn==="w"){
+    resultWinner="b";
+    $("resultTitle").textContent="BẠN ĐÃ THUA";
+    $("resultTitle").className="result-title lose";
+    $("resultDescription").textContent="AI đã chiếu bí bạn!";
+   }else{
+    resultWinner="w";
+    $("resultTitle").textContent="BẠN ĐÃ WIN!";
+    $("resultTitle").className="result-title win";
+    $("resultDescription").textContent="Bạn đã chiếu bí AI!";
+   }
+  }else{
+   resultWinner="draw";
+   $("resultTitle").textContent="HÒA CỜ!";
+   $("resultTitle").className="result-title";
+   $("resultDescription").textContent="Ván đấu kết thúc với kết quả hòa.";
+  }
+  recordResult(resultWinner);
+  $("resultOverlay").style.display="flex";
+  return true;
+ }
+ return false;
+}
+function newGame(){
+ $("resultOverlay").style.display="none";
+ $("reviewOverlay").style.display="none";
+ b=clone(start);turn="w";selected=null;targets=[];
+ history=[];over=false;thinking=false;gameResultRecorded=false;
+ resultWinner=null;
+ reviewPositions=[{board:clone(b),move:"Vị trí ban đầu"}];
+ $("status").textContent="Lượt của bạn · Trắng đi trước";
+ updateElo();render();
+}
+function undo(){
+ if(thinking||!history.length||over)return;
+ const prev=history.pop();
+ b=prev.board;turn=prev.turn;elo=prev.elo;
+ reviewPositions.length=prev.reviewLength;
+ selected=null;targets=[];gameResultRecorded=false;
+ localStorage.setItem("kryElo",elo);
+ updateElo();$("status").textContent="Lượt của bạn";render();
+}
+function flip(){flipped=!flipped;render();if($("reviewOverlay").style.display==="flex")showReview()}
+function openReview(){
+ $("resultOverlay").style.display="none";
+ $("reviewOverlay").style.display="flex";
+ reviewGo(reviewPositions.length-1);
+}
+function closeReview(){
+ $("reviewOverlay").style.display="none";
+ if(over)$("resultOverlay").style.display="flex";
+}
+function showReview(){
+ const item=reviewPositions[reviewIndex];
+ drawBoard($("reviewBoard"),item.board,false);
+ $("reviewCount").textContent="Vị trí "+reviewIndex+" / "+(reviewPositions.length-1);
+ $("moveText").textContent=item.move;
+}
+function reviewGo(i){
+ reviewIndex=Math.max(0,Math.min(reviewPositions.length-1,i));
+ showReview();
+}
+function reviewStep(n){reviewGo(reviewIndex+n)}
+newGame();
+</script>
+</body>
+</html>
